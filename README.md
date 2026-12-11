@@ -11,11 +11,14 @@ Terminal Markdown viewers pad and hard-wrap their output, so text copied from th
 
 A **Copy all** button copies the whole document. Bare URLs become links, and links open in a new tab, so the page stays where it is.
 
+**Edit** turns a card into a box of raw Markdown. Save (or ⌘↩) renders your version for review, and Copy then copies it. **Revert** undoes the last save, and **Original** goes back to the file's text. Edits stay in the page and never touch the file: they're kept in the browser's local storage, so they survive a reload. If the file's text for a section changes, for example when an agent rewrites it, that section's edits are dropped so you never copy a stale version.
+
 It suits agent output that bundles several drafts in one file ("draft to Alice", "draft to Bob", "for you to review"): give each draft its own `##` heading and each gets its own Copy button.
 
 ## Requirements
 
 - [uv](https://docs.astral.sh/uv/). The script declares its one dependency, `markdown-it-py`, inline, and uv installs it on first run.
+- The page bundles [markdown-it](https://github.com/markdown-it/markdown-it) 14.3.3 (MIT, `vendor/`) to render edits without a network connection.
 - [cmux](https://cmux.com) is optional. Inside cmux the page opens in a cmux browser tab. Elsewhere it opens in your default browser with macOS `open`.
 
 ## Install

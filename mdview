@@ -28,6 +28,8 @@ from pathlib import Path
 from markdown_it import MarkdownIt
 
 OUT_DIR = Path(tempfile.gettempdir()) / "mdview"
+# The same parser in JavaScript, so edited sections render in the page.
+MARKDOWN_IT = Path(__file__).resolve().parent / "vendor" / "markdown-it.min.js"
 
 
 def split_sections(md: MarkdownIt, src: str):
@@ -68,21 +70,32 @@ def split_sections(md: MarkdownIt, src: str):
     return title, sections
 
 
-def build_page(title: str, origin: str, sections) -> str:
+def build_page(title: str, origin: str, key: str, sections) -> str:
     cards = []
     for i, (heading, body, _) in enumerate(sections):
         kind = "card" if heading else "card untitled"
         cards.append(
             f'<section class="{kind}" data-i="{i}"><header><h2>{heading}</h2>'
-            f'<button onclick="copySection({i}, this)">Copy</button></header>'
-            f'<div class="body">{body}</div></section>'
+            '<span class="actions">'
+            f'<button class="revert" onclick="revert({i}, false)" title="Undo the last save">Revert</button>'
+            f'<button class="revert" onclick="revert({i}, true)" title="Discard all edits">Original</button>'
+            f'<button class="edit" onclick="edit({i})">Edit</button>'
+            f'<button onclick="copySection({i}, this)">Copy</button></span></header>'
+            f'<div class="body">{body}</div>'
+            '<div class="editor"><textarea spellcheck="true"></textarea>'
+            f'<div class="editor-actions"><button onclick="save({i})">Save</button>'
+            f'<button onclick="cancel({i})">Cancel</button>'
+            '<span class="hint">⌘↩ saves, Esc cancels</span></div></div></section>'
         )
     sources = json.dumps([s for _, _, s in sections]).replace("</", "<\\/")
+    # The parser goes in last so nothing in it is mistaken for a placeholder.
     return (
         PAGE.replace("{{TITLE}}", html.escape(title))
         .replace("{{ORIGIN}}", html.escape(origin))
         .replace("{{CARDS}}", "\n".join(cards))
         .replace("{{SOURCES}}", sources)
+        .replace("{{KEY}}", json.dumps(key))
+        .replace("{{MARKDOWN_IT}}", MARKDOWN_IT.read_text())
     )
 
 
@@ -164,7 +177,7 @@ def main() -> None:
     title, sections = split_sections(md, src)
     OUT_DIR.mkdir(exist_ok=True)
     page_path = OUT_DIR / f"{stem}.html"
-    page_path.write_text(build_page(title or Path(origin).name, origin, sections))
+    page_path.write_text(build_page(title or Path(origin).name, origin, stem, sections))
     show(page_path, args.split)
 
 
@@ -199,16 +212,102 @@ th { background:var(--code); }
 a { color:var(--accent); }
 blockquote { margin:8px 0; padding-left:12px; border-left:3px solid var(--line); color:var(--muted); }
 h3, h4 { font-size:15px; margin:16px 0 4px; }
+.actions { display:flex; gap:6px; }
+.card .revert, .editor, .card.editing .body, .card.editing .edit { display:none; }
+.card.edited .revert { display:inline-block; }
+.card.editing .editor { display:block; }
+.card.edited:not(.untitled) h2::after { content:" \\00b7  edited"; color:var(--muted); font-weight:normal; }
+textarea { width:100%; min-height:120px; margin:8px 0 0; padding:10px 12px; resize:vertical; color:var(--ink); background:var(--code); border:1px solid var(--line); border-radius:6px; font:13px/1.5 ui-monospace, "SF Mono", Menlo, monospace; }
+.editor-actions { display:flex; align-items:center; gap:6px; margin-top:8px; }
+.hint { color:var(--muted); font-size:12px; margin-left:6px; }
+.editor-actions button:first-child { background:var(--accent); color:var(--card); }
 </style></head>
 <body><main>
 <div class="top"><div><h1>{{TITLE}}</h1><div class="origin">{{ORIGIN}}</div></div>
 <button onclick="copyAll(this)">Copy all</button></div>
 {{CARDS}}
 </main>
+<script>{{MARKDOWN_IT}}</script>
 <script>
 const SOURCES = {{SOURCES}};
+const md = markdownit("commonmark", { linkify: true }).enable(["table", "strikethrough", "linkify"]);
+
+// Saved edits live in this browser, keyed by file. Each section keeps its
+// saves in order, and they're dropped once the file's own text for that
+// section changes, so a stale edit is never shown or copied.
+const STORE = "mdview:" + {{KEY}};
+const edits = loadEdits();
+
+function loadEdits() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(STORE) || "{}");
+    return Object.fromEntries(Object.entries(stored)
+      .filter(([i, e]) => e.original === SOURCES[i] && e.versions.length)
+      .map(([i, e]) => [i, e.versions]));
+  } catch (e) { return {}; }
+}
+
+function saveEdits() {
+  const stored = Object.fromEntries(Object.entries(edits)
+    .filter(([, versions]) => versions.length)
+    .map(([i, versions]) => [i, { original: SOURCES[i], versions }]));
+  try { localStorage.setItem(STORE, JSON.stringify(stored)); } catch (e) {}
+}
+
+const current = i => (edits[i] || []).at(-1) ?? SOURCES[i];
+const card = i => document.querySelector(`.card[data-i="${i}"]`);
+
 // Open links in a new tab so this page stays where it is.
-document.querySelectorAll(".body a").forEach(a => { a.target = "_blank"; a.rel = "noopener"; });
+function retarget(root) {
+  root.querySelectorAll("a").forEach(a => { a.target = "_blank"; a.rel = "noopener"; });
+}
+
+function renderCard(i) {
+  const c = card(i);
+  if ((edits[i] || []).length) c.querySelector(".body").innerHTML = md.render(current(i));
+  else c.querySelector(".body").innerHTML = ORIGINAL_HTML[i];
+  retarget(c.querySelector(".body"));
+  c.classList.toggle("edited", (edits[i] || []).length > 0);
+}
+
+function edit(i) {
+  const c = card(i), box = c.querySelector("textarea");
+  box.value = current(i);
+  c.classList.add("editing");
+  box.style.height = "auto";
+  box.style.height = Math.max(120, box.scrollHeight + 4) + "px";
+  box.focus();
+}
+
+function save(i) {
+  const text = card(i).querySelector("textarea").value.replace(/\\s+$/, "");
+  if (text !== current(i)) {
+    edits[i] = [...(edits[i] || []), text];
+    saveEdits();
+    renderCard(i);
+  }
+  card(i).classList.remove("editing");
+}
+
+function cancel(i) { card(i).classList.remove("editing"); }
+
+function revert(i, toOriginal) {
+  if (toOriginal) edits[i] = [];
+  else (edits[i] || []).pop();
+  saveEdits();
+  renderCard(i);
+}
+
+document.querySelectorAll(".card textarea").forEach(box => box.addEventListener("keydown", e => {
+  const i = box.closest(".card").dataset.i;
+  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save(i); }
+  if (e.key === "Escape") { e.preventDefault(); cancel(i); }
+}));
+
+// Keep the server-rendered HTML for "Original", then show any saved edits.
+const ORIGINAL_HTML = [...document.querySelectorAll(".card .body")].map(b => b.innerHTML);
+SOURCES.forEach((_, i) => renderCard(i));
+
 const BULLETS = ["\\u2022", "\\u25e6", "\\u25aa"];
 
 function tableToPre(table) {
@@ -277,7 +376,7 @@ async function writeClipboard(htmlText, plain, button) {
 
 function copySection(i, button) {
   const body = document.querySelector(`.card[data-i="${i}"] .body`);
-  writeClipboard(clipboardHtml(body), SOURCES[i], button);
+  writeClipboard(clipboardHtml(body), current(i), button);
 }
 
 function copyAll(button) {
@@ -287,7 +386,7 @@ function copyAll(button) {
     if (title) parts.push(`<p><b>${title}</b></p>`);
     parts.push(clipboardHtml(card.querySelector(".body")));
     const heading = card.querySelector("h2").textContent;
-    plain.push((heading ? `## ${heading}\\n\\n` : "") + SOURCES[card.dataset.i]);
+    plain.push((heading ? `## ${heading}\\n\\n` : "") + current(card.dataset.i));
   });
   writeClipboard(parts.join(""), plain.join("\\n\\n"), button);
 }

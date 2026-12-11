@@ -13,6 +13,26 @@ Inside cmux the page opens as a browser tab in the current pane, or with
 --split in a pane beside it (the better fit when an agent harness runs it).
 Each mode reuses one tab per workspace. Outside cmux it opens in the default
 browser.
+
+Writing a file for mdview (for agents and other tools):
+  - Run `mdview --split <path>` so the page opens beside the caller without
+    taking focus.
+  - Give each message or draft its own `##` heading. Each `##` section gets
+    its own Copy button, so whatever someone will paste in one go belongs in
+    one section. An optional `#` title at the top becomes the page title.
+  - Put notes about a draft in a callout, never in the message text: where it
+    goes, whether it's been sent, which session wrote it and when. Copy leaves
+    callouts out.
+        > [!NOTE]
+        > **Goes to:** the #platform thread. Not sent.
+    [!TIP], [!IMPORTANT], [!WARNING] and [!CAUTION] work the same way. A plain
+    `>` quote is part of the message and is copied.
+  - Write the message as it should arrive. Tables, nested lists and code
+    blocks are fine: Copy turns tables into aligned code blocks and nested
+    lists into bullet lines for Slack. Bare URLs become links.
+  - Write the file again and re-run mdview to update the page. The reader's
+    in-page edits to sections you changed are dropped. Edits to the other
+    sections are kept.
 """
 
 import argparse

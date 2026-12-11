@@ -53,4 +53,6 @@ Each mode reuses one tab per cmux workspace, so running mdview again updates the
 
 Pages are written to `$TMPDIR/mdview/`.
 
+To have an agent write files for mdview, point it at `mdview --help`. Its "Writing a file for mdview" section covers the sections, notes and `--split`.
+
 `example.md` covers each kind of formatting mdview converts. Run `mdview example.md` to see it.

@@ -1,41 +1,39 @@
-# mdview example
+# Drafts for Thursday
 
-Intro paragraph before the first section, with **bold** and a [link](https://example.com).
+Three drafts from today's session. Nothing here has been sent.
 
-## Draft to Alice
+## 1. Reply to Priya in #platform
 
-Hi Alice, this has **bold**, *italic*, ~~struck~~, `inline_code` and a [link](https://example.com/docs).
+Hi Priya, the retry change is ready for review: https://github.com/example/api/pull/482
 
-- flat one
-- flat two
-- flat three
+- It caps retries at **3**, with jittered backoff
+- Timeouts now return `503` instead of hanging
+  - The client SDK already handles `503`, so it needs no change
 
-1. first
-2. second
+Could you take a look _before_ Friday's deploy?
 
-## Draft to Bob
+## 2. Weekly update for #eng-leads
 
-Nested list:
+**Checkout errors are down 92% since the retry fix.**
 
-- Parent item
-  - Child item with `code`
-    - Grandchild item
-  - Second child
-- Second parent
-
-| Service | Requests | Errors | Note |
-|---|---:|---:|---|
-| checkout | 1204 | 3 | retry storm on Tuesday |
-| search | 88 | 0 | ok |
+| Service | Requests | Errors before | Errors after |
+|---|---:|---:|---:|
+| checkout | 1.2M | 4,310 | 344 |
+| search | 880K | 120 | 118 |
+| accounts | 310K | 46 | 41 |
 
 ### Next steps
 
+1. Roll the same change out to `search` on Monday
+2. Remove the old circuit breaker once errors stay flat for a week
+
+## 3. For you to review: the query behind the numbers
+
 ```sql
-select count(*) from orders where created_at > now() - interval '1 day';
+select service, count(*) filter (where status >= 500) as errors
+from requests
+where created_at > now() - interval '7 days'
+group by service;
 ```
 
-## For you to review
-
-This is a long paragraph that should wrap naturally in the browser and paste into Slack as a single paragraph with no hard line breaks, no leading spaces and no padding at the end of each line, which is the main complaint about copying from glow in a terminal.
-
-> A quoted line.
+> These come from the request log, not the dashboard, which samples 10% of traffic.

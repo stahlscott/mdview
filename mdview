@@ -71,9 +71,9 @@ def split_sections(md: MarkdownIt, src: str):
 def build_page(title: str, origin: str, sections) -> str:
     cards = []
     for i, (heading, body, _) in enumerate(sections):
-        head = f"<h2>{heading}</h2>" if heading else '<h2 class="untitled"></h2>'
+        kind = "card" if heading else "card untitled"
         cards.append(
-            f'<section class="card" data-i="{i}"><header>{head}'
+            f'<section class="{kind}" data-i="{i}"><header><h2>{heading}</h2>'
             f'<button onclick="copySection({i}, this)">Copy</button></header>'
             f'<div class="body">{body}</div></section>'
         )
@@ -155,6 +155,8 @@ def main() -> None:
         path = Path(args.file).resolve()
         src, origin = path.read_text(), str(path)
         stem = f"{path.stem}-{hashlib.sha1(origin.encode()).hexdigest()[:8]}"
+        if path.is_relative_to(Path.home()):
+            origin = f"~/{path.relative_to(Path.home())}"
 
     md = MarkdownIt("commonmark", {"linkify": True}).enable(
         ["table", "strikethrough", "linkify"]
@@ -184,6 +186,7 @@ main { max-width: 780px; margin: 0 auto; padding: 28px 20px 60px; }
 .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:4px 20px 14px; margin:14px 0; }
 .card header { display:flex; align-items:center; justify-content:space-between; gap:12px; border-bottom:1px solid var(--line); margin:0 -20px 8px; padding:10px 20px; }
 .card h2 { font-size:15px; margin:0; }
+.card.untitled header { float:right; border:0; margin:10px -8px 0 16px; padding:0; }
 button { font:inherit; font-size:13px; color:var(--accent); background:transparent; border:1px solid var(--accent); border-radius:6px; padding:3px 12px; cursor:pointer; white-space:nowrap; }
 button:hover { background:var(--accent); color:var(--card); }
 button.done { background:var(--accent); color:var(--card); }

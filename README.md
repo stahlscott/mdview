@@ -2,6 +2,8 @@
 
 Read a Markdown file in a browser tab and copy it, a section at a time, into Slack or anywhere else without cleaning it up first.
 
+<img src="docs/screenshot.png" alt="mdview showing example.md: a short intro and three drafts, each in a card with its own Copy button, including a table and a SQL block" width="640">
+
 Terminal Markdown viewers pad and hard-wrap their output, so text copied from them arrives in Slack with stray spaces and broken lines. mdview renders the file as a page instead, with each `##` section in its own card and a **Copy** button on every card. Copy puts two versions on the clipboard:
 
 - **HTML** for rich-text targets such as Slack, email and docs. Slack has no tables, so tables become aligned code blocks. Slack also mangles nested lists, so they become indented bullet lines. Lower-level headings become bold lines.

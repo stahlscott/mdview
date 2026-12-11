@@ -2,7 +2,13 @@
 
 Three drafts from today's session. Nothing here has been sent.
 
+> [!NOTE]
+> Written by the release-prep session at 10:40. Notes like this one are for you, and Copy leaves them out.
+
 ## 1. Reply to Priya in #platform
+
+> [!NOTE]
+> **Goes to:** the #platform thread under Priya's 9:12 question. You post it.
 
 Hi Priya, the retry change is ready for review: https://github.com/example/api/pull/482
 

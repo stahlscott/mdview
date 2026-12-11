@@ -15,6 +15,19 @@ A **Copy all** button copies the whole document. Bare URLs become links, and lin
 
 It suits agent output that bundles several drafts in one file ("draft to Alice", "draft to Bob", "for you to review"): give each draft its own `##` heading and each gets its own Copy button.
 
+Notes about a draft, such as where it goes, whether it's been sent, or which session wrote it, go in a GitHub-style callout. mdview shows them in a muted box and leaves them out of every copy:
+
+```markdown
+## Reply to Priya
+
+> [!NOTE]
+> **Goes to:** the #platform thread. You post it.
+
+Hi Priya, the retry change is ready for review.
+```
+
+`[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` and `[!CAUTION]` work the same way. Warnings and cautions get a red edge. GitHub and Obsidian render these callouts too, so the file still reads well outside mdview. An ordinary `>` quote is part of the message and is copied.
+
 ## Requirements
 
 - [uv](https://docs.astral.sh/uv/). The script declares its one dependency, `markdown-it-py`, inline, and uv installs it on first run.

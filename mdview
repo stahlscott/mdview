@@ -216,6 +216,10 @@ th, td { border:1px solid var(--line); padding:5px 10px; text-align:left; vertic
 th { background:var(--code); }
 a { color:var(--accent); }
 blockquote { margin:8px 0; padding-left:12px; border-left:3px solid var(--line); color:var(--muted); }
+blockquote.note { margin:12px 0; padding:8px 12px; font-size:13.5px; background:var(--head); border-left-color:var(--muted); border-radius:0 6px 6px 0; }
+blockquote.note::before { content:attr(data-kind) " \\00b7  not copied"; display:block; margin-bottom:2px; font-size:11px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; }
+blockquote.note p { margin:4px 0; }
+blockquote.note[data-kind="warning"], blockquote.note[data-kind="caution"] { border-left-color:var(--danger); }
 h3, h4 { font-size:15px; margin:16px 0 4px; }
 .actions { display:flex; gap:6px; }
 .card .revert, .editor, .card.editing .body, .card.editing .edit { display:none; }
@@ -271,7 +275,36 @@ function renderCard(i) {
   if ((edits[i] || []).length) c.querySelector(".body").innerHTML = md.render(current(i));
   else c.querySelector(".body").innerHTML = ORIGINAL_HTML[i];
   retarget(c.querySelector(".body"));
+  markNotes(c.querySelector(".body"));
   c.classList.toggle("edited", (edits[i] || []).length > 0);
+}
+
+// Notes are GitHub-style callouts (> [!NOTE], [!TIP], [!IMPORTANT], [!WARNING],
+// [!CAUTION]) at the top level of a section. They're shown as notes about the
+// draft and left out of every copy.
+const NOTE = /^\\s*\\[!(note|tip|important|warning|caution)\\]\\s*/i;
+
+function markNotes(body) {
+  body.querySelectorAll(":scope > blockquote").forEach(quote => {
+    const first = quote.firstElementChild;
+    const match = first && first.tagName === "P" && first.innerHTML.match(NOTE);
+    if (!match) return;
+    first.innerHTML = first.innerHTML.slice(match[0].length);
+    if (!first.innerHTML.trim()) first.remove();
+    quote.classList.add("note");
+    quote.dataset.kind = match[1].toLowerCase();
+  });
+}
+
+// The Markdown of a section without its notes, for plain-text copies.
+function withoutNotes(text) {
+  const lines = text.split("\\n"), tokens = md.parse(text, {});
+  tokens.forEach((t, n) => {
+    if (t.type === "blockquote_open" && t.level === 0 && NOTE.test(tokens[n + 2]?.content || "")) {
+      for (let l = t.map[0]; l < t.map[1]; l++) lines[l] = null;
+    }
+  });
+  return lines.filter(l => l !== null).join("\\n").replace(/\\n{3,}/g, "\\n\\n").trim();
 }
 
 function edit(i) {
@@ -343,6 +376,7 @@ function flattenList(list, depth, out) {
 // and mangles nested lists.
 function clipboardHtml(body) {
   const c = body.cloneNode(true);
+  c.querySelectorAll(".note").forEach(n => n.remove());
   c.querySelectorAll("table").forEach(t => t.replaceWith(tableToPre(t)));
   c.querySelectorAll("h1,h2,h3,h4,h5,h6").forEach(h => {
     const p = document.createElement("p"), b = document.createElement("b");
@@ -380,7 +414,7 @@ async function writeClipboard(htmlText, plain, button) {
 
 function copySection(i, button) {
   const body = document.querySelector(`.card[data-i="${i}"] .body`);
-  writeClipboard(clipboardHtml(body), current(i), button);
+  writeClipboard(clipboardHtml(body), withoutNotes(current(i)), button);
 }
 
 function copyAll(button) {
@@ -390,7 +424,7 @@ function copyAll(button) {
     if (title) parts.push(`<p><b>${title}</b></p>`);
     parts.push(clipboardHtml(card.querySelector(".body")));
     const heading = card.querySelector("h2").textContent;
-    plain.push((heading ? `## ${heading}\\n\\n` : "") + current(card.dataset.i));
+    plain.push((heading ? `## ${heading}\\n\\n` : "") + withoutNotes(current(card.dataset.i)));
   });
   writeClipboard(parts.join(""), plain.join("\\n\\n"), button);
 }

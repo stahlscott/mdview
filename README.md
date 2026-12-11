@@ -1,0 +1,38 @@
+# mdview
+
+Read a Markdown file in a browser tab and copy it, a section at a time, into Slack or anywhere else without cleaning it up first.
+
+Terminal Markdown viewers pad and hard-wrap their output, so text copied from them arrives in Slack with stray spaces and broken lines. mdview renders the file as a page instead, with each `##` section in its own card and a **Copy** button on every card. Copy puts two versions on the clipboard:
+
+- **HTML** for rich-text targets such as Slack, email and docs. Slack has no tables, so tables become aligned code blocks. Slack also mangles nested lists, so they become indented bullet lines. Lower-level headings become bold lines.
+- **The section's original Markdown** for plain-text targets such as a terminal, GitHub or an issue tracker.
+
+A **Copy all** button copies the whole document. Bare URLs become links, and links open in a new tab, so the page stays where it is.
+
+It suits agent output that bundles several drafts in one file ("draft to Alice", "draft to Bob", "for you to review"): give each draft its own `##` heading and each gets its own Copy button.
+
+## Requirements
+
+- [uv](https://docs.astral.sh/uv/). The script declares its one dependency, `markdown-it-py`, inline, and uv installs it on first run.
+- [cmux](https://cmux.com) is optional. Inside cmux the page opens in a cmux browser tab. Elsewhere it opens in your default browser with macOS `open`.
+
+## Install
+
+```sh
+git clone https://github.com/stahlscott/mdview.git ~/code/mdview
+ln -s ~/code/mdview/mdview ~/.local/bin/mdview   # any directory on your PATH
+```
+
+## Usage
+
+```sh
+mdview notes.md          # open as a tab in the current cmux pane
+mdview --split notes.md  # open in a pane beside the current one
+some-command | mdview    # read Markdown from stdin
+```
+
+Each mode reuses one tab per cmux workspace, so running mdview again updates the page instead of opening another tab. `--split` doesn't take focus, which makes it the better choice when an agent or other tool runs mdview for you.
+
+Pages are written to `$TMPDIR/mdview/`.
+
+`example.md` covers each kind of formatting mdview converts. Run `mdview example.md` to see it.

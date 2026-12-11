@@ -1,0 +1,296 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["markdown-it-py[linkify]>=3"]
+# ///
+"""Render Markdown as a readable page with per-section Copy buttons.
+
+Each `##` section becomes a card. Copy puts the card on the clipboard as HTML
+(shaped for Slack: tables as aligned code blocks, nested lists as indented
+bullet lines) and as the section's original Markdown for plain-text targets.
+
+Inside cmux the page opens as a browser tab in the current pane, or with
+--split in a pane beside it (the better fit when an agent harness runs it).
+Each mode reuses one tab per workspace. Outside cmux it opens in the default
+browser.
+"""
+
+import argparse
+import hashlib
+import html
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from markdown_it import MarkdownIt
+
+OUT_DIR = Path(tempfile.gettempdir()) / "mdview"
+
+
+def split_sections(md: MarkdownIt, src: str):
+    """Return (page title, [(section title html, body html, body markdown)])."""
+    tokens = md.parse(src)
+    lines = src.splitlines()
+    title = None
+    start = 0
+    if tokens and tokens[0].type == "heading_open" and tokens[0].tag == "h1":
+        title = tokens[1].content
+        start = 3
+
+    h2s = [
+        i
+        for i, t in enumerate(tokens)
+        if t.type == "heading_open" and t.tag == "h2" and t.level == 0
+    ]
+    bounds = [(start, None)] + [(i, tokens[i + 1].content) for i in h2s]
+
+    sections = []
+    for n, (begin, heading) in enumerate(bounds):
+        end = bounds[n + 1][0] if n + 1 < len(bounds) else len(tokens)
+        body_start = begin + 3 if heading is not None else begin
+        body = tokens[body_start:end]
+        if heading is None and not body:
+            continue
+        first_line = (
+            body[0].map[0]
+            if body and body[0].map
+            else (tokens[begin].map[1] if heading is not None else 0)
+        )
+        last_line = tokens[end].map[0] if end < len(tokens) else len(lines)
+        source = "\n".join(lines[first_line:last_line]).strip()
+        rendered = md.renderer.render(body, md.options, {})
+        sections.append(
+            (md.renderInline(heading) if heading is not None else "", rendered, source)
+        )
+    return title, sections
+
+
+def build_page(title: str, origin: str, sections) -> str:
+    cards = []
+    for i, (heading, body, _) in enumerate(sections):
+        head = f"<h2>{heading}</h2>" if heading else '<h2 class="untitled"></h2>'
+        cards.append(
+            f'<section class="card" data-i="{i}"><header>{head}'
+            f'<button onclick="copySection({i}, this)">Copy</button></header>'
+            f'<div class="body">{body}</div></section>'
+        )
+    sources = json.dumps([s for _, _, s in sections]).replace("</", "<\\/")
+    return (
+        PAGE.replace("{{TITLE}}", html.escape(title))
+        .replace("{{ORIGIN}}", html.escape(origin))
+        .replace("{{CARDS}}", "\n".join(cards))
+        .replace("{{SOURCES}}", sources)
+    )
+
+
+def cmux(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["cmux", *args], check=False, capture_output=True, text=True)
+
+
+def show(page_path: Path, split: bool) -> None:
+    """Open the page in cmux, reusing this workspace's mdview tab for the mode."""
+    url = page_path.as_uri()
+    workspace = os.environ.get("CMUX_WORKSPACE_ID")
+    if not workspace:
+        subprocess.run(["open", url], check=False)
+        return
+    state = OUT_DIR / f"{'split' if split else 'tab'}-{workspace}"
+    surface = state.read_text().strip() if state.exists() else ""
+    if surface:
+        current = cmux("browser", surface, "get", "url")
+        if current.returncode == 0:
+            verb = ["reload"] if current.stdout.strip() == url else ["goto", url]
+            if cmux("browser", surface, *verb).returncode == 0:
+                if not split:
+                    cmux("focus-panel", "--panel", surface, "--workspace", workspace)
+                return
+    if split:
+        opened = cmux("browser", "open", url, "--workspace", workspace)
+    else:
+        opened = cmux(
+            "new-surface",
+            "--type",
+            "browser",
+            "--workspace",
+            workspace,
+            "--url",
+            url,
+            "--focus",
+            "true",
+        )
+    if opened.returncode != 0:
+        sys.exit(f"mdview: cmux could not open the page: {opened.stderr.strip()}")
+    surface = next(
+        (w.removeprefix("surface=") for w in opened.stdout.split() if "surface:" in w),
+        "",
+    )
+    if surface:
+        state.write_text(surface)
+        if not split:
+            cmux("focus-panel", "--panel", surface, "--workspace", workspace)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        prog="mdview",
+        description=__doc__.split("\n\n")[0],
+        epilog=__doc__.split("\n\n", 1)[1],
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument(
+        "file", nargs="?", default="-", help='Markdown file; "-" or omitted reads stdin'
+    )
+    parser.add_argument(
+        "--split",
+        action="store_true",
+        help="open beside the current pane instead of as a tab in it",
+    )
+    args = parser.parse_args()
+    if args.file == "-":
+        src, origin, stem = sys.stdin.read(), "stdin", "stdin"
+    else:
+        path = Path(args.file).resolve()
+        src, origin = path.read_text(), str(path)
+        stem = f"{path.stem}-{hashlib.sha1(origin.encode()).hexdigest()[:8]}"
+
+    md = MarkdownIt("commonmark", {"linkify": True}).enable(
+        ["table", "strikethrough", "linkify"]
+    )
+    title, sections = split_sections(md, src)
+    OUT_DIR.mkdir(exist_ok=True)
+    page_path = OUT_DIR / f"{stem}.html"
+    page_path.write_text(build_page(title or Path(origin).name, origin, sections))
+    show(page_path, args.split)
+
+
+PAGE = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{TITLE}}</title>
+<style>
+:root { --bg:#f6f5f1; --card:#fff; --ink:#1f2328; --muted:#6a6f76; --line:#e2e0da; --accent:#2f6f5e; --code:#f1efe9; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#17181a; --card:#202225; --ink:#e6e6e3; --muted:#9a9ea4; --line:#33363a; --accent:#7cc4ae; --code:#2a2d31; }
+}
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+main { max-width: 780px; margin: 0 auto; padding: 28px 20px 60px; }
+.top { display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin-bottom:18px; }
+.top h1 { font-size:20px; margin:0; }
+.top .origin { color:var(--muted); font-size:12px; word-break:break-all; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:4px 20px 14px; margin:14px 0; }
+.card header { display:flex; align-items:center; justify-content:space-between; gap:12px; border-bottom:1px solid var(--line); margin:0 -20px 8px; padding:10px 20px; }
+.card h2 { font-size:15px; margin:0; }
+button { font:inherit; font-size:13px; color:var(--accent); background:transparent; border:1px solid var(--accent); border-radius:6px; padding:3px 12px; cursor:pointer; white-space:nowrap; }
+button:hover { background:var(--accent); color:var(--card); }
+button.done { background:var(--accent); color:var(--card); }
+code { background:var(--code); border-radius:4px; padding:1px 5px; font:13px ui-monospace, "SF Mono", Menlo, monospace; }
+pre { background:var(--code); border-radius:6px; padding:10px 12px; overflow-x:auto; }
+pre code { background:none; padding:0; }
+table { border-collapse:collapse; margin:10px 0; font-size:14px; }
+th, td { border:1px solid var(--line); padding:5px 10px; text-align:left; vertical-align:top; }
+th { background:var(--code); }
+a { color:var(--accent); }
+blockquote { margin:8px 0; padding-left:12px; border-left:3px solid var(--line); color:var(--muted); }
+h3, h4 { font-size:15px; margin:16px 0 4px; }
+</style></head>
+<body><main>
+<div class="top"><div><h1>{{TITLE}}</h1><div class="origin">{{ORIGIN}}</div></div>
+<button onclick="copyAll(this)">Copy all</button></div>
+{{CARDS}}
+</main>
+<script>
+const SOURCES = {{SOURCES}};
+// Open links in a new tab so this page stays where it is.
+document.querySelectorAll(".body a").forEach(a => { a.target = "_blank"; a.rel = "noopener"; });
+const BULLETS = ["\\u2022", "\\u25e6", "\\u25aa"];
+
+function tableToPre(table) {
+  const rows = [...table.rows].map(r => [...r.cells].map(c => c.textContent.trim()));
+  const widths = rows[0].map((_, i) => Math.max(...rows.map(r => (r[i] || "").length)));
+  const fmt = r => widths.map((w, i) => (r[i] || "").padEnd(w)).join(" | ").trimEnd();
+  const lines = rows.map(fmt);
+  if (table.tHead) lines.splice(1, 0, widths.map(w => "-".repeat(w)).join("-|-"));
+  const pre = document.createElement("pre");
+  pre.textContent = lines.join("\\n");
+  return pre;
+}
+
+function flattenList(list, depth, out) {
+  let n = Number(list.getAttribute("start") || 1);
+  for (const li of list.children) {
+    const marker = list.tagName === "OL" ? `${n++}.` : BULLETS[depth % BULLETS.length];
+    if (out.childNodes.length) out.append(document.createElement("br"));
+    out.append("\\u00a0".repeat(4 * depth) + marker + " ");
+    for (const child of li.childNodes) {
+      if (child.nodeName === "UL" || child.nodeName === "OL") flattenList(child, depth + 1, out);
+      else if (child.nodeName === "P") out.append(...[...child.childNodes].map(c => c.cloneNode(true)));
+      else if (child.nodeType !== Node.TEXT_NODE || child.textContent.trim()) out.append(child.cloneNode(true));
+    }
+  }
+}
+
+// Shape a card body for pasting into Slack, which has no tables or headings
+// and mangles nested lists.
+function clipboardHtml(body) {
+  const c = body.cloneNode(true);
+  c.querySelectorAll("table").forEach(t => t.replaceWith(tableToPre(t)));
+  c.querySelectorAll("h1,h2,h3,h4,h5,h6").forEach(h => {
+    const p = document.createElement("p"), b = document.createElement("b");
+    b.innerHTML = h.innerHTML; p.append(b); h.replaceWith(p);
+  });
+  [...c.querySelectorAll("ul,ol")].filter(l => !l.parentElement.closest("li") && l.querySelector("ul,ol")).forEach(l => {
+    const p = document.createElement("p");
+    flattenList(l, 0, p);
+    l.replaceWith(p);
+  });
+  return c.innerHTML;
+}
+
+async function writeClipboard(htmlText, plain, button) {
+  try {
+    await navigator.clipboard.write([new ClipboardItem({
+      "text/html": new Blob([htmlText], { type: "text/html" }),
+      "text/plain": new Blob([plain], { type: "text/plain" }),
+    })]);
+  } catch (e) {
+    const holder = document.createElement("div");
+    holder.style.cssText = "position:fixed;left:-9999px";
+    holder.innerHTML = htmlText;
+    document.body.append(holder);
+    const range = document.createRange();
+    range.selectNodeContents(holder);
+    getSelection().removeAllRanges(); getSelection().addRange(range);
+    document.execCommand("copy");
+    getSelection().removeAllRanges(); holder.remove();
+  }
+  const label = button.textContent;
+  button.textContent = "Copied"; button.classList.add("done");
+  setTimeout(() => { button.textContent = label; button.classList.remove("done"); }, 1200);
+}
+
+function copySection(i, button) {
+  const body = document.querySelector(`.card[data-i="${i}"] .body`);
+  writeClipboard(clipboardHtml(body), SOURCES[i], button);
+}
+
+function copyAll(button) {
+  const parts = [], plain = [];
+  document.querySelectorAll(".card").forEach(card => {
+    const title = card.querySelector("h2").innerHTML;
+    if (title) parts.push(`<p><b>${title}</b></p>`);
+    parts.push(clipboardHtml(card.querySelector(".body")));
+    const heading = card.querySelector("h2").textContent;
+    plain.push((heading ? `## ${heading}\\n\\n` : "") + SOURCES[card.dataset.i]);
+  });
+  writeClipboard(parts.join(""), plain.join("\\n\\n"), button);
+}
+</script>
+</body></html>
+"""
+
+if __name__ == "__main__":
+    main()

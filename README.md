@@ -32,7 +32,7 @@ Hi Priya, the retry change is ready for review.
 
 - [uv](https://docs.astral.sh/uv/). The script declares its one dependency, `markdown-it-py`, inline, and uv installs it on first run.
 - The page bundles [markdown-it](https://github.com/markdown-it/markdown-it) 14.3.3 (MIT, `vendor/`) to render edits without a network connection.
-- [cmux](https://cmux.com) is optional. Inside cmux the page opens in a cmux browser tab. Elsewhere it opens in your default browser with macOS `open`.
+- [cmux](https://cmux.com) 2.0 or later is optional. Inside cmux the page opens in a cmux browser tab. Elsewhere, or under an older cmux, it opens in your default browser with macOS `open`.
 
 ## Install
 
@@ -49,7 +49,7 @@ mdview --split notes.md  # open in a pane beside the current one
 some-command | mdview    # read Markdown from stdin
 ```
 
-Each mode reuses one tab per cmux workspace, so running mdview again updates the page instead of opening another tab. `--split` doesn't take focus, which makes it the better choice when an agent or other tool runs mdview for you.
+Each mode reuses one tab per terminal you run it from, so running mdview again updates the page instead of opening another tab. `--split` uses the pane to your right if there is one, and splits only when there isn't. `--split` doesn't take focus, which makes it the better choice when an agent or other tool runs mdview for you.
 
 Pages are written to `$TMPDIR/mdview/`.
 

@@ -9,10 +9,10 @@ Each `##` section becomes a card. Copy puts the card on the clipboard as HTML
 (shaped for Slack: tables as aligned code blocks, nested lists as indented
 bullet lines) and as the section's original Markdown for plain-text targets.
 
-Inside cmux the page opens as a browser tab in the current pane, or with
---split in a pane beside it (the better fit when an agent harness runs it).
-Each mode reuses one tab per workspace. Outside cmux it opens in the default
-browser.
+Inside cmux (2.0 or later) the page opens as a browser tab in the current
+pane, or with --split in the pane to the right, splitting one off if needed
+(the better fit when an agent harness runs it). Each mode reuses one tab per
+terminal that runs it. Outside cmux it opens in the default browser.
 
 Writing a file for mdview (for agents and other tools):
   - Run `mdview --split <path>` so the page opens beside the caller without
@@ -119,51 +119,59 @@ def build_page(title: str, origin: str, key: str, sections) -> str:
     )
 
 
-def cmux(*args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["cmux", *args], check=False, capture_output=True, text=True)
+def cmux(*args: str) -> dict | None:
+    """Run a cmux 2 CLI command; return its JSON answer, or None if it failed."""
+    cli = os.environ.get("CMUX_TUI_CLI") or "cmux"
+    done = subprocess.run(
+        [cli, "--json", *args], check=False, capture_output=True, text=True
+    )
+    if done.returncode != 0:
+        return None
+    try:
+        return json.loads(done.stdout or "{}")
+    except json.JSONDecodeError:
+        return {}
 
 
 def show(page_path: Path, split: bool) -> None:
-    """Open the page in cmux, reusing this workspace's mdview tab for the mode."""
+    """Open the page in cmux, reusing the caller's mdview tab for the mode."""
     url = page_path.as_uri()
-    workspace = os.environ.get("CMUX_WORKSPACE_ID")
-    if not workspace:
+    terminal = os.environ.get("CMUX_TUI_TERMINAL_ID")
+    if not terminal:
         subprocess.run(["open", url], check=False)
         return
-    state = OUT_DIR / f"{'split' if split else 'tab'}-{workspace}"
-    surface = state.read_text().strip() if state.exists() else ""
-    if surface:
-        current = cmux("browser", surface, "get", "url")
-        if current.returncode == 0:
-            verb = ["reload"] if current.stdout.strip() == url else ["goto", url]
-            if cmux("browser", surface, *verb).returncode == 0:
-                if not split:
-                    cmux("focus-panel", "--panel", surface, "--workspace", workspace)
-                return
-    if split:
-        opened = cmux("browser", "open", url, "--workspace", workspace)
-    else:
-        opened = cmux(
-            "new-surface",
-            "--type",
-            "browser",
-            "--workspace",
-            workspace,
-            "--url",
-            url,
-            "--focus",
-            "true",
-        )
-    if opened.returncode != 0:
-        sys.exit(f"mdview: cmux could not open the page: {opened.stderr.strip()}")
-    surface = next(
-        (w.removeprefix("surface=") for w in opened.stdout.split() if "surface:" in w),
-        "",
-    )
-    if surface:
-        state.write_text(surface)
+    state = OUT_DIR / f"{'split' if split else 'tab'}-{terminal}"
+    tab = state.read_text().strip() if state.exists() else ""
+    if tab and cmux("browser", tab, "navigate", url) is not None:
         if not split:
-            cmux("focus-panel", "--panel", surface, "--workspace", workspace)
+            cmux("tab", tab, "focus")
+        return
+
+    stray = None
+    if split:
+        # Use the pane to the right if there is one; split only when there isn't.
+        pane = (
+            (cmux("pane", "current", "neighbor", "right") or {}).get("pane") or {}
+        ).get("id")
+        if not pane:
+            made = (cmux("pane", "current", "split", "--right", "--fit") or {}).get(
+                "value", {}
+            )
+            pane, stray = made.get("pane_id"), made.get("tab_id")
+        if not pane:
+            sys.exit("mdview: cmux could not make a pane for the page")
+    else:
+        pane = "current"
+    created = cmux("tab", "create", "browser", "--url", url, "--pane", pane)
+    if stray:
+        cmux("tab", stray, "close")  # the shell a new split starts with
+    if created is None:
+        sys.exit("mdview: cmux could not open the page")
+    tab = created.get("value", {}).get("tab_id", "")
+    if tab:
+        state.write_text(tab)
+        if not split:
+            cmux("tab", tab, "focus")
 
 
 def main() -> None:

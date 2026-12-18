@@ -19,7 +19,9 @@ Writing a file for mdview (for agents and other tools):
     taking focus.
   - Give each message or draft its own `##` heading. Each `##` section gets
     its own Copy button, so whatever someone will paste in one go belongs in
-    one section. An optional `#` title at the top becomes the page title.
+    one section. A post and its thread reply are two pastes, so give each
+    its own section (`## Post`, `## Thread reply`). An optional `#` title at
+    the top becomes the page title.
   - Put notes about a draft in a callout, never in the message text: where it
     goes, whether it's been sent, which session wrote it and when. Copy leaves
     callouts out.

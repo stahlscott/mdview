@@ -13,6 +13,8 @@ A **Copy all** button copies the whole document. Bare URLs become links, and lin
 
 **Edit** turns a card into a box of raw Markdown. Save (or ⌘↩) renders your version for review, and Copy then copies it. **Revert** undoes the last save, and **Original** goes back to the file's text. Edits stay in the page and never touch the file: they're kept in the browser's local storage, so they survive a reload. If the file's text for a section changes, for example when an agent rewrites it, that section's edits are dropped so you never copy a stale version.
 
+**Done** collapses a section to its struck-through title, so you can see what's taken care of, and **Undo** brings it back. Copy all skips done sections. Like edits, this is kept in the browser, and a section comes back if the file's text for it changes.
+
 It suits agent output that bundles several drafts in one file ("draft to Alice", "draft to Bob", "for you to review"): give each draft its own `##` heading and each gets its own Copy button.
 
 Notes about a draft, such as where it goes, whether it's been sent, or which session wrote it, go in a GitHub-style callout. mdview shows them in a muted box and leaves them out of every copy:

@@ -100,7 +100,14 @@ def build_page(title: str, origin: str, key: str, sections) -> str:
             f'<button class="revert danger" onclick="revert({i}, false)" title="Undo the last save">Revert</button>'
             f'<button class="revert danger" onclick="revert({i}, true)" title="Discard all edits">Original</button>'
             f'<button class="edit" onclick="edit({i})">Edit</button>'
-            f'<button class="primary" onclick="copySection({i}, this)">Copy</button></span></header>'
+            f'<button class="primary" onclick="copySection({i}, this)">Copy</button>'
+            + (
+                f'<button class="mark-done" onclick="setDone({i}, true)" title="Hide this section">Done</button>'
+                f'<button class="undo-done" onclick="setDone({i}, false)">Undo</button>'
+                if heading
+                else ""
+            )
+            + "</span></header>"
             f'<div class="body">{body}</div>'
             '<div class="editor"><textarea spellcheck="true"></textarea>'
             f'<div class="editor-actions"><button class="primary" onclick="save({i})">Save</button>'
@@ -257,6 +264,13 @@ h3, h4 { font-size:15px; margin:16px 0 4px; }
 textarea { width:100%; min-height:120px; margin:8px 0 0; padding:10px 12px; resize:vertical; color:var(--ink); background:var(--code); border:1px solid var(--line); border-radius:6px; font:13px/1.5 ui-monospace, "SF Mono", Menlo, monospace; }
 .editor-actions { display:flex; align-items:center; gap:6px; margin-top:8px; }
 .hint { color:var(--muted); font-size:12px; margin-left:6px; }
+.undo-done { display:none; }
+.card.finished .actions button:not(.undo-done), .card.finished .body, .card.finished .editor { display:none !important; }
+.card.finished .undo-done { display:inline-block; }
+.card.finished { opacity:.6; }
+.card.finished header { border-bottom:0; }
+.card.finished h2 { text-decoration:line-through; font-weight:500; }
+.card.finished:not(.untitled) h2::after { content:"done"; margin-left:8px; padding:1px 7px; border-radius:10px; font-size:11px; font-weight:500; vertical-align:2px; color:var(--muted); border:1px solid var(--muted); text-decoration:none; display:inline-block; }
 </style></head>
 <body><main>
 <div class="top"><div><h1>{{TITLE}}</h1><div class="origin">{{ORIGIN}}</div></div>
@@ -288,6 +302,25 @@ function saveEdits() {
     .filter(([, versions]) => versions.length)
     .map(([i, versions]) => [i, { original: SOURCES[i], versions }]));
   try { localStorage.setItem(STORE, JSON.stringify(stored)); } catch (e) {}
+}
+
+// Sections marked done, kept the same way: a section comes back once the
+// file's text for it changes, since that's new content to look at.
+const DONE_STORE = STORE + ":done";
+const done = (() => {
+  try {
+    const stored = JSON.parse(localStorage.getItem(DONE_STORE) || "{}");
+    return new Set(Object.keys(stored).filter(i => stored[i] === SOURCES[i]));
+  } catch (e) { return new Set(); }
+})();
+
+function setDone(i, isDone) {
+  i = String(i);
+  if (isDone) done.add(i); else done.delete(i);
+  try {
+    localStorage.setItem(DONE_STORE, JSON.stringify(Object.fromEntries([...done].map(d => [d, SOURCES[d]]))));
+  } catch (e) {}
+  card(i).classList.toggle("finished", isDone);
 }
 
 const current = i => (edits[i] || []).at(-1) ?? SOURCES[i];
@@ -372,6 +405,7 @@ document.querySelectorAll(".card textarea").forEach(box => box.addEventListener(
 // Keep the server-rendered HTML for "Original", then show any saved edits.
 const ORIGINAL_HTML = [...document.querySelectorAll(".card .body")].map(b => b.innerHTML);
 SOURCES.forEach((_, i) => renderCard(i));
+done.forEach(i => card(i)?.classList.add("finished"));
 
 const BULLETS = ["\\u2022", "\\u25e6", "\\u25aa"];
 
@@ -447,7 +481,7 @@ function copySection(i, button) {
 
 function copyAll(button) {
   const parts = [], plain = [];
-  document.querySelectorAll(".card").forEach(card => {
+  document.querySelectorAll(".card:not(.finished)").forEach(card => {
     const title = card.querySelector("h2").innerHTML;
     if (title) parts.push(`<p><b>${title}</b></p>`);
     parts.push(clipboardHtml(card.querySelector(".body")));
